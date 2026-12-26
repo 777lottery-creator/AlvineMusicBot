@@ -1,0 +1,5 @@
+providers = ["python", "node"]
+[phases.setup]
+nixPkgs = ["python312", "nodejs_20", "ffmpeg"]
+[start]
+cmd = "python bot.py"

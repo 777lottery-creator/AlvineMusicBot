@@ -52,10 +52,11 @@ def handle(msg):
             r = None; files = []
             for client in ["android_vr", "tv", "web", "android"]:
                 r = subprocess.run(
-                    ["yt-dlp", "--no-playlist", "--extractor-args", f"youtube:player_client={client}",
+                    ["yt-dlp", "--no-playlist", "--ignore-errors", "--js-runtimes", "node,deno",
+                     "--extractor-args", f"youtube:player_client={client}",
                      "-f", "bestaudio[ext=m4a]/bestaudio/best[height<=360]/best",
-                     "--max-filesize", "45M", "--print", "%(title)s", "--no-simulate",
-                     "-o", out, f"ytsearch1:{q}"],
+                     "--max-filesize", "45M", "--max-downloads", "1", "--print", "%(title)s", "--no-simulate",
+                     "-o", out, f"ytsearch5:{q}"],
                     capture_output=True, text=True, timeout=300)
                 print(client, r.stderr[-500:], flush=True)
                 files = [p for p in pathlib.Path(d).glob("song.*") if p.suffix != ".part"]
