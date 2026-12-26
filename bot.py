@@ -1,4 +1,4 @@
-import os, json, subprocess, urllib.request, urllib.parse, tempfile, pathlib, threading, time
+import os, json, subprocess, urllib.request, urllib.parse, tempfile, pathlib, threading, time, asyncio, shutil
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 TOKEN = os.environ.get("BOT_TOKEN", "").strip()
@@ -34,6 +34,46 @@ def call(method, data=None, files=None):
     with urllib.request.urlopen(req, timeout=120) as r:
         return json.load(r)
 
+
+# ---- Voice Chat assistant (AlvineElvyn account) ----
+VC_LOOP = None; VC_CALLS = None
+def vc_start():
+    global VC_LOOP, VC_CALLS
+    api_id = os.environ.get("API_ID","").strip(); api_hash = os.environ.get("API_HASH","").strip()
+    session = os.environ.get("SESSION_STRING","").strip()
+    if not (api_id and api_hash and session):
+        print("VC မပြင်ရသေး: API_ID/API_HASH/SESSION_STRING လိုတယ်", flush=True); return
+    from pyrogram import Client
+    from pytgcalls import PyTgCalls
+    VC_LOOP = asyncio.new_event_loop(); asyncio.set_event_loop(VC_LOOP)
+    user = Client("assistant", api_id=int(api_id), api_hash=api_hash, session_string=session)
+    VC_CALLS = PyTgCalls(user)
+    async def run():
+        await user.start(); await VC_CALLS.start(); print("VC assistant စပြီ", flush=True)
+        await asyncio.Event().wait()
+    VC_LOOP.run_until_complete(run())
+threading.Thread(target=vc_start, daemon=True).start()
+
+def vc_play(chat, path):
+    if VC_LOOP is None or VC_CALLS is None:
+        return False
+    from pytgcalls.types import MediaStream
+    from pytgcalls.types.stream import AudioQuality
+    async def go():
+        await VC_CALLS.play(chat, MediaStream(path, audio_parameters=AudioQuality.HIGH,
+                                              video_flags=MediaStream.Flags.IGNORE))
+    fut = asyncio.run_coroutine_threadsafe(go(), VC_LOOP)
+    fut.result(timeout=60); return True
+
+def vc_action(chat, action):
+    if VC_LOOP is None or VC_CALLS is None:
+        return False
+    async def go():
+        if action == "stop": await VC_CALLS.leave_call(chat)
+        elif action == "pause": await VC_CALLS.pause(chat)
+        elif action == "resume": await VC_CALLS.resume(chat)
+    asyncio.run_coroutine_threadsafe(go(), VC_LOOP).result(timeout=60); return True
+
 def send(chat, text):
     call("sendMessage", {"chat_id": chat, "text": text})
 
@@ -41,6 +81,13 @@ def handle(msg):
     chat = msg["chat"]["id"]; text = (msg.get("text") or "").strip()
     if text.startswith("/start") or text.startswith("/help"):
         send(chat, "မင်္ဂလာပါ၊ Music Bot ပါ။\n/play သီချင်းနာမည် လို့ ပို့ပေးပါ။"); return
+    if text.split("@")[0] in ("/stop", "/pause", "/resume"):
+        try:
+            ok = vc_action(chat, text.split("@")[0][1:])
+            send(chat, "ရပြီရှင့်။" if ok else "VC မပြင်ရသေးဘူး။")
+        except Exception as e:
+            print(e, flush=True); send(chat, "VC မှာ မလုပ်နိုင်သေးဘူး။")
+        return
     if text.startswith("/play"):
         q = text.split(None, 1)[1].strip() if len(text.split(None, 1)) > 1 else ""
         if not q:
@@ -63,11 +110,29 @@ def handle(msg):
                 if files:
                     break
             if not files:
-                # YouTube ပိတ်ရင် SoundCloud ကနေ ရှာတယ်
+                # YouTube ပိတ်ရင် SoundCloud ကနေ နာမည်အကိုက်ဆုံး ရှာတယ်
+                target = f"scsearch10:{q}"
+                try:
+                    s = subprocess.run(["yt-dlp", "--flat-playlist", "-J", f"scsearch10:{q}"],
+                                       capture_output=True, text=True, timeout=120)
+                    entries = json.loads(s.stdout).get("entries", [])
+                    words = [w for w in q.lower().split() if len(w) > 2]
+                    def score(e):
+                        t = ((e.get("title") or "") + " " + (e.get("uploader") or "")).lower()
+                        dur = e.get("duration") or 0
+                        return (sum(1 for w in words if w in t),
+                                1 if 120 <= dur <= 420 else 0,
+                                e.get("view_count") or 0)
+                    entries = [e for e in entries if e.get("url") or e.get("webpage_url")]
+                    if entries:
+                        best = max(entries, key=score)
+                        target = best.get("webpage_url") or best.get("url")
+                except Exception as e:
+                    print("sc search", e, flush=True)
                 r = subprocess.run(
                     ["yt-dlp", "--no-playlist", "--ignore-errors",
                      "-f", "bestaudio/best", "--max-filesize", "45M", "--max-downloads", "1",
-                     "--print", "%(title)s", "--no-simulate", "-o", out, f"scsearch5:{q}"],
+                     "--print", "%(title)s", "--no-simulate", "-o", out, target],
                     capture_output=True, text=True, timeout=300)
                 print("soundcloud", r.stderr[-500:], flush=True)
                 files = [p for p in pathlib.Path(d).glob("song.*") if p.suffix != ".part"]
@@ -86,6 +151,14 @@ def handle(msg):
                 dur = int(float(p.stdout.strip()))
             except Exception:
                 pass
+            if msg["chat"].get("type") in ("group", "supergroup"):
+                vc_file = f"/tmp/vc_{chat}.mp3"; shutil.copy(audio, vc_file)
+                try:
+                    if vc_play(chat, vc_file):
+                        send(chat, f"▶️ VC မှာ ဖွင့်နေပြီ: {title}"); return
+                except Exception as e:
+                    print("vc", e, flush=True)
+                    send(chat, "VC ဖွင့်မရသေးဘူး၊ VC အရင်စထားပါ။ Mp3 ပို့ပေးမယ်။")
             call("sendAudio", {"chat_id": chat, "caption": title, "title": title[:64], "duration": dur},
                  files={"audio": audio})
 
