@@ -25,7 +25,7 @@ def call(method, data=None, files=None):
         for k, v in (data or {}).items():
             body += f"--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n".encode()
         for k, path in files.items():
-            body += f"--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"; filename=\"{pathlib.Path(path).name}\"\r\nContent-Type: audio/mp4\r\n\r\n".encode() + pathlib.Path(path).read_bytes() + b"\r\n"
+            body += f"--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"; filename=\"{pathlib.Path(path).name}\"\r\nContent-Type: audio/mpeg\r\n\r\n".encode() + pathlib.Path(path).read_bytes() + b"\r\n"
         body += f"--{boundary}--\r\n".encode()
         req = urllib.request.Request(f"{API}/{method}", data=body,
                                      headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
@@ -45,7 +45,7 @@ def handle(msg):
         q = text.split(None, 1)[1].strip() if len(text.split(None, 1)) > 1 else ""
         if not q:
             send(chat, "/play သီချင်းနာမည် လို့ ပို့ပေးပါ။"); return
-        send(chat, f"🔎 YouTube မှာ ရှာနေတယ်: {q}")
+        send(chat, f"🔎 ရှာနေတယ်: {q}")
         with tempfile.TemporaryDirectory() as d:
             out = os.path.join(d, "song.%(ext)s")
             # ffmpeg မလိုအောင် m4a audio ကို တိုက်ရိုက်ယူတယ် (Render free မှာ ffmpeg မပါဘူး)
@@ -74,8 +74,20 @@ def handle(msg):
             if not files:
                 send(chat, "ရှာမတွေ့ဘူး၊ တခြားနာမည်နဲ့ စမ်းကြည့်ပါ။"); return
             title = (r.stdout.strip().splitlines() or [q])[-1]
-            call("sendAudio", {"chat_id": chat, "caption": title, "title": title[:64]},
-                 files={"audio": str(files[0])})
+            # Telegram မှာ ဖွင့်ရအောင် mp3 ပြောင်းပြီး duration ထည့်တယ်
+            mp3 = os.path.join(d, "final.mp3")
+            subprocess.run(["ffmpeg", "-y", "-i", str(files[0]), "-vn", "-codec:a", "libmp3lame", "-b:a", "128k", mp3],
+                           capture_output=True, timeout=300)
+            audio = mp3 if os.path.exists(mp3) and os.path.getsize(mp3) > 0 else str(files[0])
+            dur = 0
+            try:
+                p = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                                    "-of", "csv=p=0", audio], capture_output=True, text=True, timeout=60)
+                dur = int(float(p.stdout.strip()))
+            except Exception:
+                pass
+            call("sendAudio", {"chat_id": chat, "caption": title, "title": title[:64], "duration": dur},
+                 files={"audio": audio})
 
 offset = 0
 print("Music Bot စပြီ", flush=True)
