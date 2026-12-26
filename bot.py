@@ -63,6 +63,15 @@ def handle(msg):
                 if files:
                     break
             if not files:
+                # YouTube ပိတ်ရင် SoundCloud ကနေ ရှာတယ်
+                r = subprocess.run(
+                    ["yt-dlp", "--no-playlist", "--ignore-errors",
+                     "-f", "bestaudio/best", "--max-filesize", "45M", "--max-downloads", "1",
+                     "--print", "%(title)s", "--no-simulate", "-o", out, f"scsearch5:{q}"],
+                    capture_output=True, text=True, timeout=300)
+                print("soundcloud", r.stderr[-500:], flush=True)
+                files = [p for p in pathlib.Path(d).glob("song.*") if p.suffix != ".part"]
+            if not files:
                 send(chat, "ရှာမတွေ့ဘူး၊ တခြားနာမည်နဲ့ စမ်းကြည့်ပါ။"); return
             title = (r.stdout.strip().splitlines() or [q])[-1]
             call("sendAudio", {"chat_id": chat, "caption": title, "title": title[:64]},
