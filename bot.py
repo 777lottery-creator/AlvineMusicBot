@@ -94,10 +94,16 @@ def vc_qr_setup(chat):
                 user = TelegramClient(StringSession(), int(api_id), api_hash)
                 await user.connect()
                 qr = await user.qr_login()
-                img = "/tmp/vc_qr.png"; qrcode.make(qr.url).save(img)
-                call("sendPhoto", {"chat_id": chat, "caption": "Telegram > Settings > Devices > Link Desktop Device နဲ့ ဒီ QR ကို scan ပါ။ ၁ မိနစ်အတွင်း scan ပါ။"},
-                     files={"photo": img})
-                await qr.wait(timeout=120)
+                for i in range(10):
+                    img = "/tmp/vc_qr.png"; qrcode.make(qr.url).save(img)
+                    call("sendPhoto", {"chat_id": chat, "caption": "Settings > Devices > Link Desktop Device နဲ့ အခုချက်ချင်း scan ပါ။"},
+                         files={"photo": img})
+                    try:
+                        await qr.wait(timeout=25); break
+                    except Exception:
+                        await qr.recreate()
+                else:
+                    raise TimeoutError("QR expired")
                 session = user.session.save()
                 VC_LOOP = loop; VC_CALLS = PyTgCalls(user); await VC_CALLS.start()
                 send(chat, "✅ VC assistant ဝင်ပြီ။ အောက်က စာကို Railway Variables မှာ SESSION_STRING အနေနဲ့ သိမ်းပါ၊ ဘယ်သူ့ကိုမှ မပို့ပါနဲ့။")
