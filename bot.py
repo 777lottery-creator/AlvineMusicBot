@@ -205,22 +205,22 @@ def handle(msg):
             out = os.path.join(d, "song.%(ext)s")
             # ffmpeg မလိုအောင် m4a audio ကို တိုက်ရိုက်ယူတယ် (Render free မှာ ffmpeg မပါဘူး)
             r = None; files = []
-            for client in []:
+            for client in ["mweb"]:
                 r = subprocess.run(
                     ["yt-dlp", "--no-playlist", "--ignore-errors", "--js-runtimes", "node,deno",
                      "--extractor-args", f"youtube:player_client={client}",
                      "-f", "bestaudio[ext=m4a]/bestaudio/best[height<=360]/best",
                      "--max-filesize", "45M", "--max-downloads", "1", "--print", "%(title)s", "--no-simulate",
-                     "-o", out, f"ytsearch5:{q}"],
+                     "-o", out, f"ytsearch1:{q}"],
                     capture_output=True, text=True, timeout=300)
                 print(client, r.stderr[-500:], flush=True)
                 files = [p for p in pathlib.Path(d).glob("song.*") if p.suffix != ".part"]
                 if files:
                     break
-            if not files:
+            if False:
                 # YouTube ပိတ်ရင် SoundCloud ကနေ နာမည်အကိုက်ဆုံး ရှာတယ်
                 eng=" ".join(w for w in q.split() if all(ord(c)<128 for c in w))
-                targets = [f"scsearch10:{q}"] + ([f"scsearch10:{eng}"] if eng and eng!=q else [])
+                targets = [] + ([f"scsearch10:{eng}"] if eng and eng!=q else [])
                 try:
                     s = subprocess.run(["yt-dlp", "--flat-playlist", "-J", f"scsearch10:{q}"],
                                        capture_output=True, text=True, timeout=120)
