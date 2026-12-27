@@ -36,9 +36,9 @@ def call(method, data=None, files=None):
 
 
 # ---- Voice Chat assistant (AlvineElvyn account) ----
-VC_LOOP = None; VC_CALLS = None
+VC_LOOP = None; VC_CALLS = None; VC_USER = None
 def vc_start():
-    global VC_LOOP, VC_CALLS
+    global VC_LOOP, VC_CALLS, VC_USER
     api_id = os.environ.get("API_ID","").strip(); api_hash = os.environ.get("API_HASH","").strip()
     session = os.environ.get("SESSION_STRING","").strip()
     if not (api_id and api_hash and session):
@@ -47,7 +47,7 @@ def vc_start():
     from telethon.sessions import StringSession
     from pytgcalls import PyTgCalls
     VC_LOOP = asyncio.new_event_loop(); asyncio.set_event_loop(VC_LOOP)
-    user = TelegramClient(StringSession(session), int(api_id), api_hash)
+    user = TelegramClient(StringSession(session), int(api_id), api_hash); VC_USER = user
     VC_CALLS = PyTgCalls(user)
     async def run():
         await user.connect(); await user.get_dialogs(); await VC_CALLS.start(); print("VC assistant စပြီ", flush=True)
@@ -55,12 +55,18 @@ def vc_start():
     VC_LOOP.run_until_complete(run())
 threading.Thread(target=vc_start, daemon=True).start()
 
-def vc_play(chat, path):
+def vc_play(chat, path, username=None):
     if VC_LOOP is None or VC_CALLS is None:
         return False
     from pytgcalls.types import MediaStream
     from pytgcalls.types.stream import AudioQuality
     async def go():
+        if username and VC_USER is not None:
+            try:
+                await VC_USER.get_entity(username)
+            except Exception:
+                from telethon.tl.functions.channels import JoinChannelRequest
+                await VC_USER(JoinChannelRequest(username))
         await VC_CALLS.play(chat, MediaStream(path, audio_parameters=AudioQuality.HIGH,
                                               video_flags=MediaStream.Flags.IGNORE))
     fut = asyncio.run_coroutine_threadsafe(go(), VC_LOOP)
@@ -90,7 +96,7 @@ def vc_qr_setup(chat):
             import qrcode
             loop = asyncio.new_event_loop(); asyncio.set_event_loop(loop)
             async def go():
-                global VC_LOOP, VC_CALLS
+                global VC_LOOP, VC_CALLS, VC_USER
                 user = TelegramClient(StringSession(), int(api_id), api_hash)
                 await user.connect()
                 qr = await user.qr_login()
@@ -105,7 +111,7 @@ def vc_qr_setup(chat):
                 else:
                     raise TimeoutError("QR expired")
                 session = user.session.save()
-                await user.get_dialogs(); VC_LOOP = loop; VC_CALLS = PyTgCalls(user); await VC_CALLS.start()
+                await user.get_dialogs(); VC_LOOP = loop; VC_USER = user; VC_CALLS = PyTgCalls(user); await VC_CALLS.start()
                 send(chat, "✅ VC assistant ဝင်ပြီ။ အောက်က စာကို Railway Variables မှာ SESSION_STRING အနေနဲ့ သိမ်းပါ၊ ဘယ်သူ့ကိုမှ မပို့ပါနဲ့။")
                 send(chat, session)
                 await asyncio.Event().wait()
@@ -205,7 +211,7 @@ def handle(msg):
             if msg["chat"].get("type") in ("group", "supergroup"):
                 vc_file = f"/tmp/vc_{chat}.mp3"; shutil.copy(audio, vc_file)
                 try:
-                    if vc_play(chat, vc_file):
+                    if vc_play(chat, vc_file, msg["chat"].get("username")):
                         send(chat, f"▶️ VC မှာ ဖွင့်နေပြီ: {title}"); return
                 except Exception as e:
                     print("vc", e, flush=True)
