@@ -50,7 +50,7 @@ def vc_start():
     user = TelegramClient(StringSession(session), int(api_id), api_hash)
     VC_CALLS = PyTgCalls(user)
     async def run():
-        await user.connect(); await VC_CALLS.start(); print("VC assistant စပြီ", flush=True)
+        await user.connect(); await user.get_dialogs(); await VC_CALLS.start(); print("VC assistant စပြီ", flush=True)
         await asyncio.Event().wait()
     VC_LOOP.run_until_complete(run())
 threading.Thread(target=vc_start, daemon=True).start()
@@ -105,7 +105,7 @@ def vc_qr_setup(chat):
                 else:
                     raise TimeoutError("QR expired")
                 session = user.session.save()
-                VC_LOOP = loop; VC_CALLS = PyTgCalls(user); await VC_CALLS.start()
+                await user.get_dialogs(); VC_LOOP = loop; VC_CALLS = PyTgCalls(user); await VC_CALLS.start()
                 send(chat, "✅ VC assistant ဝင်ပြီ။ အောက်က စာကို Railway Variables မှာ SESSION_STRING အနေနဲ့ သိမ်းပါ၊ ဘယ်သူ့ကိုမှ မပို့ပါနဲ့။")
                 send(chat, session)
                 await asyncio.Event().wait()
