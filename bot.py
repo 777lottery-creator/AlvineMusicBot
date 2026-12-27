@@ -57,6 +57,7 @@ def vc_start(session):
     user=TelegramClient(StringSession(session),int(api_id),api_hash)
     calls=PyTgCalls(user); register_assistant(loop,user,calls)
     async def run():
+        await asyncio.sleep(60)
         await user.connect(); await user.get_dialogs(); await calls.start()
         print("VC assistant စပြီ",len(ASSISTANTS),flush=True); await asyncio.Event().wait()
     loop.run_until_complete(run())
