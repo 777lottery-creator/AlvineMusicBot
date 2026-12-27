@@ -49,24 +49,34 @@ def vc_start():
     VC_LOOP = asyncio.new_event_loop(); asyncio.set_event_loop(VC_LOOP)
     user = TelegramClient(StringSession(session), int(api_id), api_hash); VC_USER = user
     VC_CALLS = PyTgCalls(user)
+    from pytgcalls.types import StreamEnded
+    @VC_CALLS.on_update()
+    async def _ended(_, update):
+        if isinstance(update, StreamEnded):
+            try: await VC_CALLS.leave_call(update.chat_id)
+            except Exception: pass
     async def run():
         await user.connect(); await user.get_dialogs(); await VC_CALLS.start(); print("VC assistant စပြီ", flush=True)
         await asyncio.Event().wait()
     VC_LOOP.run_until_complete(run())
 threading.Thread(target=vc_start, daemon=True).start()
 
-def vc_play(chat, path, username=None):
+def vc_play(chat, path, username=None, invite=None):
     if VC_LOOP is None or VC_CALLS is None:
         return False
     from pytgcalls.types import MediaStream
     from pytgcalls.types.stream import AudioQuality
     async def go():
-        if username and VC_USER is not None:
+        if VC_USER is not None:
             try:
-                await VC_USER.get_entity(username)
+                await VC_USER.get_entity(chat)
             except Exception:
-                from telethon.tl.functions.channels import JoinChannelRequest
-                await VC_USER(JoinChannelRequest(username))
+                if username:
+                    from telethon.tl.functions.channels import JoinChannelRequest
+                    await VC_USER(JoinChannelRequest(username))
+                elif invite:
+                    from telethon.tl.functions.messages import ImportChatInviteRequest
+                    await VC_USER(ImportChatInviteRequest(invite.rstrip("/").split("/")[-1].lstrip("+")))
         await VC_CALLS.play(chat, MediaStream(path, audio_parameters=AudioQuality.HIGH,
                                               video_flags=MediaStream.Flags.IGNORE))
     fut = asyncio.run_coroutine_threadsafe(go(), VC_LOOP)
@@ -211,7 +221,10 @@ def handle(msg):
             if msg["chat"].get("type") in ("group", "supergroup"):
                 vc_file = f"/tmp/vc_{chat}.mp3"; shutil.copy(audio, vc_file)
                 try:
-                    if vc_play(chat, vc_file, msg["chat"].get("username")):
+                    invite = None
+                    try: invite = call("exportChatInviteLink", {"chat_id": chat})["result"]
+                    except Exception: pass
+                    if vc_play(chat, vc_file, msg["chat"].get("username"), invite):
                         send(chat, f"▶️ VC မှာ ဖွင့်နေပြီ: {title}"); return
                 except Exception as e:
                     print("vc", e, flush=True)
