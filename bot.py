@@ -153,12 +153,12 @@ def vc_qr_setup(chat,slot=1):
                 user = TelegramClient(StringSession(), int(api_id), api_hash)
                 await user.connect()
                 qr = await user.qr_login()
-                for i in range(10):
+                for i in range(3):
                     img = "/tmp/vc_qr.png"; qrcode.make(qr.url).save(img)
                     call("sendPhoto", {"chat_id": chat, "caption": "Settings > Devices > Link Desktop Device နဲ့ အခုချက်ချင်း scan ပါ။"},
                          files={"photo": img})
                     try:
-                        await qr.wait(timeout=25); break
+                        await qr.wait(timeout=55); break
                     except Exception:
                         await qr.recreate()
                 else:
