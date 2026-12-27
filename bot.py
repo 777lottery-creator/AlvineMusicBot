@@ -159,7 +159,7 @@ def handle(msg):
                     break
             if not files:
                 # YouTube ပိတ်ရင် SoundCloud ကနေ နာမည်အကိုက်ဆုံး ရှာတယ်
-                target = f"scsearch10:{q}"
+                targets = [f"scsearch10:{q}"]
                 try:
                     s = subprocess.run(["yt-dlp", "--flat-playlist", "-J", f"scsearch10:{q}"],
                                        capture_output=True, text=True, timeout=120)
@@ -173,17 +173,20 @@ def handle(msg):
                                 e.get("view_count") or 0)
                     entries = [e for e in entries if e.get("url") or e.get("webpage_url")]
                     if entries:
-                        best = max(entries, key=score)
-                        target = best.get("webpage_url") or best.get("url")
+                        entries.sort(key=score, reverse=True)
+                        targets = [(e.get("webpage_url") or e.get("url")) for e in entries[:5]]
                 except Exception as e:
                     print("sc search", e, flush=True)
-                r = subprocess.run(
-                    ["yt-dlp", "--no-playlist", "--ignore-errors",
-                     "-f", "bestaudio/best", "--max-filesize", "45M", "--max-downloads", "1",
-                     "--print", "%(title)s", "--no-simulate", "-o", out, target],
-                    capture_output=True, text=True, timeout=300)
-                print("soundcloud", r.stderr[-500:], flush=True)
-                files = [p for p in pathlib.Path(d).glob("song.*") if p.suffix != ".part"]
+                for target in targets:
+                    r = subprocess.run(
+                        ["yt-dlp", "--no-playlist", "--ignore-errors",
+                         "-f", "bestaudio/best", "--max-filesize", "45M", "--max-downloads", "1",
+                         "--print", "%(title)s", "--no-simulate", "-o", out, target],
+                        capture_output=True, text=True, timeout=300)
+                    print("soundcloud", r.stderr[-500:], flush=True)
+                    files = [p for p in pathlib.Path(d).glob("song.*") if p.suffix != ".part" and p.stat().st_size > 100000]
+                    if files:
+                        break
             if not files:
                 send(chat, "ရှာမတွေ့ဘူး၊ တခြားနာမည်နဲ့ စမ်းကြည့်ပါ။"); return
             title = (r.stdout.strip().splitlines() or [q])[-1]
