@@ -35,63 +35,67 @@ def call(method, data=None, files=None):
         return json.load(r)
 
 
-# ---- Voice Chat assistant (AlvineElvyn account) ----
-VC_LOOP = None; VC_CALLS = None; VC_USER = None
+# ---- Voice Chat assistants (multiple accounts) ----
+ASSISTANTS=[]; CHAT_ASST={}
 QUEUES={}; CURRENT={}; HISTORY={}; PAUSED=set(); LOOP=set()
 BUTTONS=json.dumps({'inline_keyboard':[[{'text':'⏮','callback_data':'prev'},{'text':'⏸','callback_data':'pause'},{'text':'▶️','callback_data':'resume'},{'text':'🔁','callback_data':'loop'},{'text':'⏭','callback_data':'skip'},{'text':'⏹','callback_data':'stop'}]]})
-def vc_start():
-    global VC_LOOP, VC_CALLS, VC_USER
-    api_id = os.environ.get("API_ID","").strip(); api_hash = os.environ.get("API_HASH","").strip()
-    session = os.environ.get("SESSION_STRING","").strip()
-    if not (api_id and api_hash and session):
-        print("VC မပြင်ရသေး: API_ID/API_HASH/SESSION_STRING လိုတယ်", flush=True); return
-    from telethon import TelegramClient
-    from telethon.sessions import StringSession
-    from pytgcalls import PyTgCalls
-    VC_LOOP = asyncio.new_event_loop(); asyncio.set_event_loop(VC_LOOP)
-    user = TelegramClient(StringSession(session), int(api_id), api_hash); VC_USER = user
-    VC_CALLS = PyTgCalls(user)
+def register_assistant(loop,user,calls):
+    a={"loop":loop,"user":user,"calls":calls,"busy":None}
     from pytgcalls.types import StreamEnded
-    @VC_CALLS.on_update()
+    @calls.on_update()
     async def _ended(_, update):
         if isinstance(update, StreamEnded):
             threading.Thread(target=play_next, args=(update.chat_id,), daemon=True).start()
+    ASSISTANTS.append(a); return a
+def vc_start(session):
+    api_id=os.environ.get("API_ID","").strip(); api_hash=os.environ.get("API_HASH","").strip()
+    if not (api_id and api_hash and session): return
+    from telethon import TelegramClient
+    from telethon.sessions import StringSession
+    from pytgcalls import PyTgCalls
+    loop=asyncio.new_event_loop(); asyncio.set_event_loop(loop)
+    user=TelegramClient(StringSession(session),int(api_id),api_hash)
+    calls=PyTgCalls(user); register_assistant(loop,user,calls)
     async def run():
-        await user.connect(); await user.get_dialogs(); await VC_CALLS.start(); print("VC assistant စပြီ", flush=True)
-        await asyncio.Event().wait()
-    VC_LOOP.run_until_complete(run())
-threading.Thread(target=vc_start, daemon=True).start()
-
-def vc_play(chat, path, username=None, invite=None):
-    if VC_LOOP is None or VC_CALLS is None:
-        return False
+        await user.connect(); await user.get_dialogs(); await calls.start()
+        print("VC assistant စပြီ",len(ASSISTANTS),flush=True); await asyncio.Event().wait()
+    loop.run_until_complete(run())
+for _k in ["SESSION_STRING","SESSION_STRING_2","SESSION_STRING_3","SESSION_STRING_4","SESSION_STRING_5"]:
+    _v=os.environ.get(_k,"").strip()
+    if _v: threading.Thread(target=vc_start,args=(_v,),daemon=True).start()
+def pick(chat):
+    a=CHAT_ASST.get(chat)
+    if a: return a
+    for a in ASSISTANTS:
+        if a["busy"] is None:
+            a["busy"]=chat; CHAT_ASST[chat]=a; return a
+    return None
+def vc_play(chat,path,username=None,invite=None):
+    a=pick(chat)
+    if not a: raise RuntimeError("assistant အကောင့်အားလုံး အလုပ်များနေတယ်")
     from pytgcalls.types import MediaStream
     from pytgcalls.types.stream import AudioQuality
     async def go():
-        if VC_USER is not None:
-            try:
-                await VC_USER.get_entity(chat)
-            except Exception:
-                if username:
-                    from telethon.tl.functions.channels import JoinChannelRequest
-                    await VC_USER(JoinChannelRequest(username))
-                elif invite:
-                    from telethon.tl.functions.messages import ImportChatInviteRequest
-                    await VC_USER(ImportChatInviteRequest(invite.rstrip("/").split("/")[-1].lstrip("+")))
-        await VC_CALLS.play(chat, MediaStream(path, audio_parameters=AudioQuality.HIGH,
-                                              video_flags=MediaStream.Flags.IGNORE))
-    fut = asyncio.run_coroutine_threadsafe(go(), VC_LOOP)
-    fut.result(timeout=60); return True
-
-def vc_action(chat, action):
-    if VC_LOOP is None or VC_CALLS is None:
-        return False
+        try: await a["user"].get_entity(chat)
+        except Exception:
+            if username:
+                from telethon.tl.functions.channels import JoinChannelRequest
+                await a["user"](JoinChannelRequest(username))
+            elif invite:
+                from telethon.tl.functions.messages import ImportChatInviteRequest
+                await a["user"](ImportChatInviteRequest(invite.rstrip("/").split("/")[-1].lstrip("+")))
+        await a["calls"].play(chat,MediaStream(path,audio_parameters=AudioQuality.HIGH,video_flags=MediaStream.Flags.IGNORE))
+    asyncio.run_coroutine_threadsafe(go(),a["loop"]).result(timeout=60); return True
+def vc_action(chat,action):
+    a=CHAT_ASST.get(chat) or (ASSISTANTS[0] if ASSISTANTS else None)
+    if not a: return False
     async def go():
-        if action == "stop": await VC_CALLS.leave_call(chat)
-        elif action == "pause": await VC_CALLS.pause(chat)
-        elif action == "resume": await VC_CALLS.resume(chat)
-    asyncio.run_coroutine_threadsafe(go(), VC_LOOP).result(timeout=60); return True
-
+        if action=="stop": await a["calls"].leave_call(chat)
+        elif action=="pause": await a["calls"].pause(chat)
+        elif action=="resume": await a["calls"].resume(chat)
+    asyncio.run_coroutine_threadsafe(go(),a["loop"]).result(timeout=60)
+    if action=="stop": a["busy"]=None; CHAT_ASST.pop(chat,None)
+    return True
 
 def play_next(chat):
     if chat in LOOP and chat in CURRENT:
@@ -132,13 +136,12 @@ def handle_callback(cb):
             vc_action(chat,data); send(chat,"⏸ ခဏရပ်ပြီ။" if data=="pause" else "▶️ ပြန်ဖွင့်ပြီ။")
     except Exception as e: print("cb",e,flush=True)
 
-def vc_qr_setup(chat):
+def vc_qr_setup(chat,slot=1):
     """Private chat: QR scan နဲ့ assistant login, session string ထုတ်ပေးတယ်"""
     api_id = os.environ.get("API_ID","").strip(); api_hash = os.environ.get("API_HASH","").strip()
     if not (api_id and api_hash):
         send(chat, "API_ID / API_HASH အရင်ထည့်ပါ။"); return
     def work():
-        global VC_LOOP, VC_CALLS
         try:
             from telethon import TelegramClient
             from telethon.sessions import StringSession
@@ -146,7 +149,6 @@ def vc_qr_setup(chat):
             import qrcode
             loop = asyncio.new_event_loop(); asyncio.set_event_loop(loop)
             async def go():
-                global VC_LOOP, VC_CALLS, VC_USER
                 user = TelegramClient(StringSession(), int(api_id), api_hash)
                 await user.connect()
                 qr = await user.qr_login()
@@ -161,8 +163,8 @@ def vc_qr_setup(chat):
                 else:
                     raise TimeoutError("QR expired")
                 session = user.session.save()
-                await user.get_dialogs(); VC_LOOP = loop; VC_USER = user; VC_CALLS = PyTgCalls(user); await VC_CALLS.start()
-                send(chat, "✅ VC assistant ဝင်ပြီ။ အောက်က စာကို Railway Variables မှာ SESSION_STRING အနေနဲ့ သိမ်းပါ၊ ဘယ်သူ့ကိုမှ မပို့ပါနဲ့။")
+                await user.get_dialogs(); calls=PyTgCalls(user); register_assistant(loop,user,calls); await calls.start()
+                key="SESSION_STRING" if slot==1 else f"SESSION_STRING_{slot}"; send(chat, f"✅ VC assistant {slot} ဝင်ပြီ။ အောက်က စာကို Railway Variables မှာ {key} အနေနဲ့ သိမ်းပါ၊ ဘယ်သူ့ကိုမှ မပို့ပါနဲ့။")
                 send(chat, session)
                 await asyncio.Event().wait()
             loop.run_until_complete(go())
@@ -179,9 +181,9 @@ def handle(msg):
     chat = msg["chat"]["id"]; text = (msg.get("text") or "").strip()
     if text.startswith("/start") or text.startswith("/help"):
         send(chat, "မင်္ဂလာပါ၊ Music Bot ပါ။\n/play သီချင်းနာမည် လို့ ပို့ပေးပါ။"); return
-    if text.split("@")[0] == "/vcsetup":
+    if text.split("@")[0].startswith("/vcsetup"):
         if msg["chat"].get("type") == "private":
-            vc_qr_setup(chat)
+            suf=text.split("@")[0][8:]; vc_qr_setup(chat,int(suf) if suf.isdigit() else 1)
         else:
             send(chat, "Bot chat ထဲမှာ /vcsetup ပို့ပါ။")
         return
