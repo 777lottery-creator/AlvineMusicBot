@@ -40,7 +40,7 @@ ASSISTANTS=[]; CHAT_ASST={}
 QUEUES={}; CURRENT={}; HISTORY={}; PAUSED=set(); LOOP=set()
 BUTTONS=json.dumps({'inline_keyboard':[[{'text':'⏮','callback_data':'prev'},{'text':'⏸','callback_data':'pause'},{'text':'▶️','callback_data':'resume'},{'text':'🔁','callback_data':'loop'},{'text':'⏭','callback_data':'skip'},{'text':'⏹','callback_data':'stop'}]]})
 def register_assistant(loop,user,calls):
-    a={"loop":loop,"user":user,"calls":calls,"busy":None}
+    a={"loop":loop,"user":user,"calls":calls,"busy":None,"groups":set()}
     from pytgcalls.types import StreamEnded
     @calls.on_update()
     async def _ended(_, update):
@@ -67,9 +67,10 @@ for _k in ["SESSION_STRING","SESSION_STRING_2","SESSION_STRING_3","SESSION_STRIN
 def pick(chat):
     a=CHAT_ASST.get(chat)
     if a: return a
-    for a in ASSISTANTS:
-        if a["busy"] is None:
-            a["busy"]=chat; CHAT_ASST[chat]=a; return a
+    free=[a for a in ASSISTANTS if a["busy"] is None]
+    free.sort(key=lambda a: chat not in a["groups"])
+    if free:
+        a=free[0]; a["busy"]=chat; CHAT_ASST[chat]=a; return a
     return None
 def vc_play(chat,path,username=None,invite=None):
     a=pick(chat)
@@ -86,7 +87,7 @@ def vc_play(chat,path,username=None,invite=None):
                 from telethon.tl.functions.messages import ImportChatInviteRequest
                 await a["user"](ImportChatInviteRequest(invite.rstrip("/").split("/")[-1].lstrip("+")))
         await a["calls"].play(chat,MediaStream(path,audio_parameters=AudioQuality.HIGH,video_flags=MediaStream.Flags.IGNORE))
-    asyncio.run_coroutine_threadsafe(go(),a["loop"]).result(timeout=60); return True
+    asyncio.run_coroutine_threadsafe(go(),a["loop"]).result(timeout=60); a["groups"].add(chat); return True
 def vc_action(chat,action):
     a=CHAT_ASST.get(chat) or (ASSISTANTS[0] if ASSISTANTS else None)
     if not a: return False
@@ -285,9 +286,13 @@ offset = 0
 print("Music Bot စပြီ", flush=True)
 while True:
     try:
-        res = call("getUpdates", {"offset": offset, "timeout": 30})
+        res = call("getUpdates", {"offset": offset, "timeout": 30, "allowed_updates": json.dumps(["message","callback_query","chat_join_request"])})
         for u in res.get("result", []):
             offset = u["update_id"] + 1
+            if "chat_join_request" in u:
+                jr=u["chat_join_request"]
+                try: call("approveChatJoinRequest",{"chat_id":jr["chat"]["id"],"user_id":jr["from"]["id"]})
+                except Exception as e: print("approve",e,flush=True)
             if "callback_query" in u:
                 threading.Thread(target=handle_callback,args=(u["callback_query"],),daemon=True).start()
             if "message" in u:
