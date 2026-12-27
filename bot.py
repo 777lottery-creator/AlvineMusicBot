@@ -25,7 +25,7 @@ def call(method, data=None, files=None):
         for k, v in (data or {}).items():
             body += f"--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n".encode()
         for k, path in files.items():
-            body += f"--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"; filename=\"{pathlib.Path(path).name}\"\r\nContent-Type: audio/mpeg\r\n\r\n".encode() + pathlib.Path(path).read_bytes() + b"\r\n"
+            body += f"--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"; filename=\"{pathlib.Path(path).name}\"\r\nContent-Type: {"image/png" if str(path).endswith(".png") else "audio/mpeg"}\r\n\r\n".encode() + pathlib.Path(path).read_bytes() + b"\r\n"
         body += f"--{boundary}--\r\n".encode()
         req = urllib.request.Request(f"{API}/{method}", data=body,
                                      headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
@@ -43,13 +43,14 @@ def vc_start():
     session = os.environ.get("SESSION_STRING","").strip()
     if not (api_id and api_hash and session):
         print("VC မပြင်ရသေး: API_ID/API_HASH/SESSION_STRING လိုတယ်", flush=True); return
-    from pyrogram import Client
+    from telethon import TelegramClient
+    from telethon.sessions import StringSession
     from pytgcalls import PyTgCalls
     VC_LOOP = asyncio.new_event_loop(); asyncio.set_event_loop(VC_LOOP)
-    user = Client("assistant", api_id=int(api_id), api_hash=api_hash, session_string=session)
+    user = TelegramClient(StringSession(session), int(api_id), api_hash)
     VC_CALLS = PyTgCalls(user)
     async def run():
-        await user.start(); await VC_CALLS.start(); print("VC assistant စပြီ", flush=True)
+        await user.connect(); await VC_CALLS.start(); print("VC assistant စပြီ", flush=True)
         await asyncio.Event().wait()
     VC_LOOP.run_until_complete(run())
 threading.Thread(target=vc_start, daemon=True).start()
@@ -74,6 +75,41 @@ def vc_action(chat, action):
         elif action == "resume": await VC_CALLS.resume(chat)
     asyncio.run_coroutine_threadsafe(go(), VC_LOOP).result(timeout=60); return True
 
+
+def vc_qr_setup(chat):
+    """Private chat: QR scan နဲ့ assistant login, session string ထုတ်ပေးတယ်"""
+    api_id = os.environ.get("API_ID","").strip(); api_hash = os.environ.get("API_HASH","").strip()
+    if not (api_id and api_hash):
+        send(chat, "API_ID / API_HASH အရင်ထည့်ပါ။"); return
+    def work():
+        global VC_LOOP, VC_CALLS
+        try:
+            from telethon import TelegramClient
+            from telethon.sessions import StringSession
+            from pytgcalls import PyTgCalls
+            import qrcode
+            loop = asyncio.new_event_loop(); asyncio.set_event_loop(loop)
+            async def go():
+                global VC_LOOP, VC_CALLS
+                user = TelegramClient(StringSession(), int(api_id), api_hash)
+                await user.connect()
+                qr = await user.qr_login()
+                img = "/tmp/vc_qr.png"; qrcode.make(qr.url).save(img)
+                call("sendPhoto", {"chat_id": chat, "caption": "Telegram > Settings > Devices > Link Desktop Device နဲ့ ဒီ QR ကို scan ပါ။ ၁ မိနစ်အတွင်း scan ပါ။"},
+                     files={"photo": img})
+                await qr.wait(timeout=120)
+                session = user.session.save()
+                VC_LOOP = loop; VC_CALLS = PyTgCalls(user); await VC_CALLS.start()
+                send(chat, "✅ VC assistant ဝင်ပြီ။ အောက်က စာကို Railway Variables မှာ SESSION_STRING အနေနဲ့ သိမ်းပါ၊ ဘယ်သူ့ကိုမှ မပို့ပါနဲ့။")
+                send(chat, session)
+                await asyncio.Event().wait()
+            loop.run_until_complete(go())
+        except Exception as e:
+            print("qr", e, flush=True)
+            try: send(chat, "QR login မရသေးဘူး၊ /vcsetup ပြန်နှိပ်ပါ။")
+            except Exception: pass
+    threading.Thread(target=work, daemon=True).start()
+
 def send(chat, text):
     call("sendMessage", {"chat_id": chat, "text": text})
 
@@ -81,6 +117,12 @@ def handle(msg):
     chat = msg["chat"]["id"]; text = (msg.get("text") or "").strip()
     if text.startswith("/start") or text.startswith("/help"):
         send(chat, "မင်္ဂလာပါ၊ Music Bot ပါ။\n/play သီချင်းနာမည် လို့ ပို့ပေးပါ။"); return
+    if text.split("@")[0] == "/vcsetup":
+        if msg["chat"].get("type") == "private":
+            vc_qr_setup(chat)
+        else:
+            send(chat, "Bot chat ထဲမှာ /vcsetup ပို့ပါ။")
+        return
     if text.split("@")[0] in ("/stop", "/pause", "/resume"):
         try:
             ok = vc_action(chat, text.split("@")[0][1:])
