@@ -205,9 +205,9 @@ def handle(msg):
             out = os.path.join(d, "song.%(ext)s")
             # ffmpeg မလိုအောင် m4a audio ကို တိုက်ရိုက်ယူတယ် (Render free မှာ ffmpeg မပါဘူး)
             r = None; files = []
-            for client in ["mweb"]:
+            for client in ["tv","android_vr","mweb"]:
                 r = subprocess.run(
-                    ["yt-dlp", "--no-playlist", "--ignore-errors", "--js-runtimes", "node,deno",
+                    ["yt-dlp", "--no-playlist", "--ignore-errors", "--socket-timeout", "10", "--retries", "1", "--js-runtimes", "node,deno",
                      "--extractor-args", f"youtube:player_client={client}",
                      "-f", "bestaudio[ext=m4a]/bestaudio/best[height<=360]/best",
                      "--max-filesize", "45M", "--max-downloads", "1", "--print", "%(title)s", "--no-simulate",
