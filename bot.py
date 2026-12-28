@@ -208,7 +208,7 @@ def handle(msg):
             for client in ["tv","android_vr","mweb"]:
                 r = subprocess.run(
                     ["yt-dlp", "--no-playlist", "--ignore-errors", "--socket-timeout", "10", "--retries", "1", "--js-runtimes", "node,deno",
-                     "--extractor-args", f"youtube:player_client={client}",
+                     "--extractor-args", f"youtube:player_client={client}", "--extractor-args", "youtubepot-bgutilhttp:base_url=http://127.0.0.1:4416",
                      "-f", "bestaudio[ext=m4a]/bestaudio/best[height<=360]/best",
                      "--max-filesize", "45M", "--max-downloads", "1", "--print", "%(title)s", "--no-simulate",
                      "-o", out, f"ytsearch1:{q}"],
